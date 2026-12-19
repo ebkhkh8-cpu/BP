@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>BadProggram</title>
+<meta name="claude:search" content="BadProggram: веб-программа, которая превращает видео (например, клип Bad Apple) в анимацию из двух эмодзи, чёрного и белого, со звуком. Выберите эмодзи, загрузите видеофайл и нажмите «Генерация». Похоже на ASCII-арт плеер.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f4f4f6;--fg:#1a1a1f;--card:#fff;--bd:#d8d8e0;--ac:#6c4cff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101014;--fg:#ececf2;--card:#1b1b22;--bd:#33333f;--ac:#8c74ff}}
+:root[data-theme="dark"]{--bg:#101014;--fg:#ececf2;--card:#1b1b22;--bd:#33333f;--ac:#8c74ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:14px;max-width:1000px;margin-inline:auto}
+h1{margin:0 0 12px;font-size:24px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.col{flex:1;min-width:240px}
+label{font-size:13px;opacity:.8;display:block;margin-bottom:6px}
+.pick{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.pick button{font-size:22px;padding:4px 6px;background:none;border:2px solid transparent;border-radius:8px;cursor:pointer}
+.pick button.on{border-color:var(--ac)}
+input[type=text]{font-size:24px;width:80px;text-align:center;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--fg);padding:4px}
+input[type=range]{width:100%}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:12px 18px;font-size:16px;cursor:pointer}
+.btn.sec{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+.big{font-size:40px}
+#stage{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:12px;display:block}
+.hint{font-size:13px;opacity:.75;margin:6px 0 0}
+.fl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#fileName{font-size:13px;opacity:.8}
+</style>
+</head>
+<body>
+<h1>🍎 BadProggram</h1>
+
+<div class="card row">
+  <div class="col">
+    <label>⬛ Чёрный (тёмные пиксели)</label>
+    <div class="fl"><span class="big" id="curB">🌑</span><input type="text" id="inB" value="🌑" aria-label="Чёрный эмодзи"></div>
+    <div class="pick" id="pkB"></div>
+  </div>
+  <div class="col">
+    <label>⬜ Белый (светлые пиксели)</label>
+    <div class="fl"><span class="big" id="curW">🌕</span><input type="text" id="inW" value="🌕" aria-label="Белый эмодзи"></div>
+    <div class="pick" id="pkW"></div>
+  </div>
+</div>
+
+<div class="card">
+  <label>🎬 Видео Bad Apple (ваш файл .mp4 / .webm со звуком)</label>
+  <div class="fl">
+    <input type="file" id="file" accept="video/*">
+    <span id="fileName">файл не выбран</span>
+  </div>
+  <p class="hint">Клип и музыку я встроить не могу (авторские права), поэтому загрузите свою копию видео. Звук берётся из него.</p>
+  <label style="margin-top:12px">Детализация: <b id="colsV">80</b> символов в ширину</label>
+  <input type="range" id="cols" min="30" max="160" value="80">
+  <label style="margin-top:8px">Порог яркости: <b id="thV">50</b>%</label>
+  <input type="range" id="th" min="10" max="90" value="50">
+  <div class="fl" style="margin-top:12px">
+    <button class="btn" id="gen">▶ Генерация</button>
+    <button class="btn sec" id="stop">⏹ Стоп</button>
+    <button class="btn sec" id="fs">⛶ Во весь экран</button>
+  </div>
+</div>
+
+<canvas id="stage" width="960" height="720"></canvas>
+<p class="hint" id="status">Выберите эмодзи, загрузите видео и нажмите «Генерация».</p>
+
+<script>
+const SET=["🌑","🌕","⚫","⚪","⬛","⬜","🖤","🤍","🍎","🍏","😈","😇","🐼","🐻‍❄️","🦇","☁️","🐧","💀","👻","🔥"];
+let B="🌑",W="🌕",url=null,video=null,running=false,runId=0;
+const $=id=>document.getElementById(id);
+const stage=$("stage"),ctx=stage.getContext("2d");
+const off=document.createElement("canvas"),octx=off.getContext("2d",{willReadFrequently:true});
+
+function build(pk,which){
+  const box=$(pk);box.innerHTML="";
+  SET.forEach(e=>{const b=document.createElement("button");b.textContent=e;b.onclick=()=>setE(which,e);box.appendChild(b);});
+}
+function setE(which,e){
+  e=firstEmoji(e);if(!e)return;
+  if(which==="B"){B=e;$("curB").textContent=e;$("inB").value=e;}
+  else{W=e;$("curW").textContent=e;$("inW").value=e;}
+  mark();
+}
+function firstEmoji(s){
+  s=(s||"").trim();if(!s)return "";
+  try{const seg=new Intl.Segmenter(undefined,{granularity:"grapheme"});for(const x of seg.segment(s))return x.segment;}catch(e){}
+  return Array.from(s)[0]||"";
+}
+function mark(){
+  document.querySelectorAll("#pkB button").forEach(b=>b.classList.toggle("on",b.textContent===B));
+  document.querySelectorAll("#pkW button").forEach(b=>b.classList.toggle("on",b.textContent===W));
+}
+build("pkB","B");build("pkW","W");mark();
+$("inB").oninput=e=>{const v=firstEmoji(e.target.value);if(v){B=v;$("curB").textContent=v;mark();}};
+$("inW").oninput=e=>{const v=firstEmoji(e.target.value);if(v){W=v;$("curW").textContent=v;mark();}};
+$("cols").oninput=e=>$("colsV").textContent=e.target.value;
+$("th").oninput=e=>$("thV").textContent=e.target.value;
+
+$("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(f);$("fileName").textContent=f.name;
+};
+
+function stop(){
+  running=false;runId++;
+  if(video){video.pause();video.removeAttribute("src");video.load();video=null;}
+}
+$("stop").onclick=()=>{stop();$("status").textContent="Остановлено.";};
+$("fs").onclick=()=>{try{(stage.requestFullscreen||stage.webkitRequestFullscreen).call(stage);}catch(e){}};
+
+$("gen").onclick=()=>{
+  if(!url){$("status").textContent="Сначала загрузите видео.";return;}
+  stop();
+  const id=++runId;running=true;
+  video=document.createElement("video");
+  video.src=url;video.playsInline=true;video.volume=1;
+  const v=video;
+  v.onloadedmetadata=()=>{
+    const cols=+$("cols").value;
+    const rows=Math.max(1,Math.round(cols*v.videoHeight/v.videoWidth));
+    off.width=cols;off.height=rows;
+    const cw=960/cols;
+    stage.width=960;stage.height=Math.round(rows*cw);
+    v.play().then(()=>{$("status").textContent="Играет… 🔊";loop(v,cols,rows,cw,id);})
+      .catch(()=>{$("status").textContent="Браузер заблокировал звук — нажмите «Генерация» ещё раз.";});
+  };
+  v.onended=()=>{running=false;$("status").textContent="Готово! Нажмите «Генерация», чтобы повторить.";};
+  v.onerror=()=>{$("status").textContent="Не удалось открыть видео. Попробуйте mp4 (H.264).";};
+};
+
+function loop(v,cols,rows,cw,id){
+  const fs=Math.floor(cw*0.85);
+  const th=+$("th").value/100*255;
+  const b=B,w=W;
+  function draw(){
+    if(id!==runId)return;
+    octx.drawImage(v,0,0,cols,rows);
+    const d=octx.getImageData(0,0,cols,rows).data;
+    ctx.clearRect(0,0,stage.width,stage.height);
+    ctx.font=fs+"px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    for(let y=0;y<rows;y++){
+      for(let x=0;x<cols;x++){
+        const i=(y*cols+x)*4;
+        const l=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+        ctx.fillText(l>th?w:b,x*cw+cw/2,y*cw+cw/2);
+      }
+    }
+    if(v.ended||id!==runId)return;
+    if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw);
+  }
+  draw();
+}
+</script>
+</body>
+</html>
